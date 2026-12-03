@@ -567,6 +567,8 @@ class StudentUSocket(StudentUSocketBase):
 
       ## Start of Stage 4.4 ##
 
+      self.snd.nxt = self.snd.nxt |PLUS| len(p.tcp.payload)
+
       ## End of Stage 4.4 ##
       pass
 
@@ -723,7 +725,8 @@ class StudentUSocket(StudentUSocketBase):
     """
 
     ## Start of Stage 5.1 ##
-    self.snd.wnd = self.TX_DATA_MAX # remove when implemented
+
+    self.snd.wnd = seg.win
     self.snd.wl1 = seg.seq
     self.snd.wl2 = seg.ack
 
@@ -737,6 +740,8 @@ class StudentUSocket(StudentUSocketBase):
     acceptable_seg()
     """
     ## Start of Stage 4.2 ##
+
+    self.snd.una = seg.ack
 
     ## End of Stage 4.2 ##
 
@@ -790,6 +795,12 @@ class StudentUSocket(StudentUSocketBase):
     # fifth, check ACK field
     if self.state in (ESTABLISHED, FIN_WAIT_1, FIN_WAIT_2, CLOSE_WAIT, CLOSING):
       ## Start of Stage 4.1 ##
+
+      if seg.ack |GT| snd.nxt:
+        self.set_pending_ack()
+        return False
+      if snd.una |LT| seg.ack and seg.ack |LE| snd.nxt:
+        self.handle_accepted_ack(seg)
 
       ## End of Stage 4.1 ##
 
@@ -861,13 +872,21 @@ class StudentUSocket(StudentUSocketBase):
     bytes_sent = 0
 
     ## Start of Stage 4.3 ##
-    remaining = 0
-    while remaining > 0:
 
+    if self.state not in (ESTABLISHED, CLOSE_WAIT):
+      return
+    remaining = max(0, snd.wnd - (snd.nxt |MINUS| snd.una))
+    while remaining > 0 and self.tx_data:
+      length = min(remaining, self.mss, len(self.tx_data))
+      payload = self.tx_data[:length]
+      self.tx_data = self.tx_data[length:]
+      self.tx(self.new_packet(data=payload))
+      self.ack_pending = False
+      remaining -= length
       num_pkts += 1
-      bytes_sent += len(payload)
-
+      bytes_sent += length
     self.log.debug("sent {0} packets with {1} bytes total".format(num_pkts, bytes_sent))
+
     ## End of Stage 4.3 ##
 
   def start_timer_timewait(self):
