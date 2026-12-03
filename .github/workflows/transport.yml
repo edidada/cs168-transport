@@ -34,7 +34,7 @@ jobs:
         working-directory: proj_transport/pox
         shell: python
         run: |
-          import sys,json,logging
+          import sys,json,logging,unittest
           from pathlib import Path
           from types import SimpleNamespace
           sys.path.insert(0,str(Path.cwd()))
