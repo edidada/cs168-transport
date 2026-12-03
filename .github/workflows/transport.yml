@@ -30,6 +30,32 @@ jobs:
           (output/'all-stages.json').write_text(json.dumps(records,indent=2))
           print(json.dumps(records,indent=2))
           assert len(records)==30 and all(x['passed'] for x in records)
+      - name: Independent partial acknowledgment and wraparound boundary
+        working-directory: proj_transport/pox
+        shell: python
+        run: |
+          import sys,json,logging
+          from pathlib import Path
+          from types import SimpleNamespace
+          sys.path.insert(0,str(Path.cwd()))
+          sys.path.insert(0,str(Path.cwd()/'ext'))
+          from cs168p2.student_socket import StudentUSocket
+          manager=SimpleNamespace(stack=SimpleNamespace(now=1.0),TIMER_GRANULARITY=.001)
+          cases=[]
+          for sequence in [100,2**32-50]:
+              socket=StudentUSocket(manager)
+              socket._log=logging.getLogger('independent')
+              socket.snd=SimpleNamespace(una=sequence,nxt=(sequence+200)%2**32)
+              packet=SimpleNamespace(tcp=SimpleNamespace(seq=sequence,payload=b'x'*200,SYN=False,FIN=False),tx_ts=0.0,retxed=False)
+              socket.retx_queue.push(packet)
+              acknowledgment=(sequence+80)%2**32
+              socket.handle_accepted_ack(SimpleNamespace(ack=acknowledgment))
+              assert not socket.retx_queue.empty(), 'partial ACK must retain unacknowledged payload'
+              remaining=socket.retx_queue.peek()[1]
+              assert remaining.tcp.seq==acknowledgment
+              assert remaining.tcp.payload==b'x'*120
+              cases.append({'sequence':sequence,'ack':acknowledgment,'remaining':120})
+          Path('../../results/independent.json').write_text(json.dumps({'partialAckCases':cases,'status':'passed'},indent=2))
       - uses: actions/upload-artifact@v4
         if: always()
         with:
