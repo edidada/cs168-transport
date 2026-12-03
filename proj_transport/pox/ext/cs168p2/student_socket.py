@@ -607,7 +607,13 @@ class StudentUSocket(StudentUSocketBase):
         ## End of Stage 2.1 ##
         pass
         ## Start of Stage 3.1 ##
-        # you may need to remove Stage 2's code.
+
+        if seg.seq |GT| self.rcv.nxt:
+          self.rx_queue.push(p)
+          self.set_pending_ack()
+        else:
+          offset = self.rcv.nxt |MINUS| seg.seq
+          self.handle_accepted_seg(seg, payload[offset:])
 
         ## End of Stage 3.1 ##
       else:
@@ -615,8 +621,16 @@ class StudentUSocket(StudentUSocketBase):
 
      
     ## Start of Stage 3.2 ##
-    # checking recv queue
-    # Hint: data = packet.app[self.rcv.nxt |MINUS| packet.tcp.seq:]
+
+    while not self.rx_queue.empty():
+      seq, queued = self.rx_queue.peek()
+      if seq |GT| self.rcv.nxt:
+        break
+      self.rx_queue.pop()
+      offset = self.rcv.nxt |MINUS| seq
+      data = queued.app[offset:]
+      if data or queued.tcp.FIN:
+        self.handle_accepted_seg(queued.tcp, data)
 
     ## End of Stage 3.2 ##
 
@@ -692,6 +706,11 @@ class StudentUSocket(StudentUSocketBase):
       payload = payload[:rcv.wnd] # Chop to size!
 
     ## Start of Stage 2.3 ##
+
+    self.rx_data += payload
+    rcv.nxt = rcv.nxt |PLUS| len(payload)
+    rcv.wnd = self.RX_DATA_MAX - len(self.rx_data)
+    self.set_pending_ack()
 
     ## End of Stage 2.3 ##
 
@@ -819,6 +838,9 @@ class StudentUSocket(StudentUSocketBase):
       return
 
     ## Start of Stage 2.2 ##
+
+    if payload and self.state in (ESTABLISHED, FIN_WAIT_1, FIN_WAIT_2):
+      self.handle_accepted_payload(payload)
 
     ## End of Stage 2.2 ##
 
