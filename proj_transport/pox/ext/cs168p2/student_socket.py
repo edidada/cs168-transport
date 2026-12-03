@@ -755,7 +755,25 @@ class StudentUSocket(StudentUSocketBase):
 
     ## Start of Stage 8.2 ##
 
-    acked_pkts = self.retx_queue.pop_upto(seg.ack)
+    acked_pkts = []
+    while not self.retx_queue.empty():
+      sequence, packet = self.retx_queue.peek()
+      if sequence |GE| seg.ack:
+        break
+      length = len(packet.tcp.payload) + int(packet.tcp.SYN) + int(packet.tcp.FIN)
+      end = sequence |PLUS| length
+      if end |LE| seg.ack:
+        acked_pkts.append(self.retx_queue.pop())
+        continue
+      # Preserve the unacknowledged suffix of a partially acknowledged segment.
+      consumed = seg.ack |MINUS| sequence
+      if packet.tcp.SYN and consumed:
+        packet.tcp.SYN = False
+        consumed -= 1
+      packet.tcp.payload = packet.tcp.payload[consumed:]
+      packet.tcp.seq = seg.ack
+      self.retx_queue.q[0] = (seg.ack, packet)
+      break
 
     ## End of Stage 8.2 ##
 
