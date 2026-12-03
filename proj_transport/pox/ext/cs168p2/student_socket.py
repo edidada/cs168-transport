@@ -543,6 +543,11 @@ class StudentUSocket(StudentUSocketBase):
 
     ## Start of Stage 1.1 ##
 
+    syn = self.new_packet(ack=False, syn=True)
+    syn.tcp.seq = self.snd.iss
+    self.state = SYN_SENT
+    self.tx(syn)
+
     ## End of Stage 1.1 ##
 
   def tx(self, p, retxed=False):
@@ -589,6 +594,9 @@ class StudentUSocket(StudentUSocketBase):
     if self.state is CLOSED:
       return
     ## Start of Stage 1.2 ##
+
+    elif self.state is SYN_SENT:
+      self.handle_synsent(seg)
 
     ## End of Stage 1.2 ##
     elif self.state in (ESTABLISHED, FIN_WAIT_1, FIN_WAIT_2,
@@ -645,10 +653,16 @@ class StudentUSocket(StudentUSocketBase):
     if acceptable_ack:
       ## Start of Stage 1.3 ##
 
+      self.rcv.nxt = seg.seq |PLUS| 1
+      self.snd.una = seg.ack
       if self.snd.una |GT| self.snd.iss:
-        pass
+        self.state = ESTABLISHED
+        self.snd.wnd = seg.win
+        self.snd.wl1 = seg.seq
+        self.snd.wl2 = seg.ack
+        self.set_pending_ack()
 
-      ## End of Stage 1.3 ##
+    ## End of Stage 1.3 ##
 
   def update_rto(self, acked_pkt):
     """
